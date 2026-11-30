@@ -53,7 +53,7 @@ Then register the VM with the gadget monitor; see "Monitoring" below.
 | `Dockerfile` | Two stages. The first downloads the `production` branch of [astronomy-commons/data.lsdb.io](https://github.com/astronomy-commons/data.lsdb.io) and [astronomy-commons/lsdb.io](https://github.com/astronomy-commons/lsdb.io), and builds the former with Node (`npm ci && npm run build`); the latter is plain files. The second is Apache httpd 2.4 with the results in `/srv/data.lsdb.io` and `/srv/lsdb.io`. |
 | `router/` | The router image: Apache as a reverse proxy, forwarding everything on port 8080 to whichever app container is live. |
 | `compose.yaml` | Four services: `router` (port 8080), `app-blue` and `app-green` (the same Apache image with the catalogs bind-mounted read-only; one is live at a time), and `monitoring` (the VM's CPU, memory and disks on port 9110). Driven by `deploy.sh`, not by `podman compose up`. |
-| `apache/httpd.conf` | Two Apache virtual hosts on plain HTTP port 8080, chosen by `Host` header. `data.lsdb.io` (the default): the website, the public catalogs from `/srv/hats/published` as `/hats/` with directory listings, test catalogs from `/srv/hats/unstable` as `/unstable/`, and `robots.txt`. `lsdb.io`: the landing page. |
+| `apache/httpd.conf` | Two Apache virtual hosts on plain HTTP port 8080, chosen by `Host` header. `data.lsdb.io` (the default): the website, the public catalogs from `/srv/hats/published` as `/hats/` with directory listings (their descriptions come from `published/.htaccess` in the catalog storage, not from this file), test catalogs from `/srv/hats/unstable` as `/unstable/`, and `robots.txt`. `lsdb.io`: the landing page. |
 | `apache/robots.txt` | Served as `https://data.lsdb.io/robots.txt`: keeps crawlers out of the catalog files. |
 | `monitoring/` | Service VM monitor, copied unchanged from [middle-earth-gadget-monitor](https://github.com/dirac-institute/middle-earth-gadget-monitor). Its image and compose settings (`monitoring/compose.yaml`, pulled into `compose.yaml` with `extends`). See `monitoring/README.md`. |
 | `dev-startup.sh` | Local development helper for macOS: runs `deploy.sh` with docker as your own uid/gid with an empty local catalog directory, since a laptop has neither `VM.set` nor the storage. |
@@ -239,12 +239,14 @@ mounts on the VM at `/service/hats-catalogs`. `init.sh` names that mount point
 (`HATS_DIR`, at the top of the script) and `compose.yaml` bind-mounts it
 read-only at `/srv/hats`.
 
-**Only `hats/catalogs/published/` is served.** That directory holds nothing
-but symlinks, one per public catalog, pointing at the catalogs beside it:
+**Only `hats/catalogs/published/` is served.** That directory holds
+symlinks, one per public catalog, pointing at the catalogs beside it, and
+one file of descriptions for the listing:
 
 ```
 hats/catalogs/
 ├── published/                 <- served as https://data.lsdb.io/hats/
+│   ├── .htaccess                              (descriptions for the listing)
 │   ├── delve -> ../delve
 │   ├── erosita -> ../erosita_dr1_erass1       (public name differs)
 │   ├── dp1 -> ../dp1/public_parquet           (part of a catalog)
