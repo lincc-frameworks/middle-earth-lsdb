@@ -53,7 +53,7 @@ Then register the VM with the gadget monitor; see "Monitoring" below.
 | `Dockerfile` | Two stages. The first downloads the `production` branch of [astronomy-commons/data.lsdb.io](https://github.com/astronomy-commons/data.lsdb.io) and [astronomy-commons/lsdb.io](https://github.com/astronomy-commons/lsdb.io), and builds the former with Node (`npm ci && npm run build`); the latter is plain files. The second is Apache httpd 2.4 with the results in `/srv/data.lsdb.io` and `/srv/lsdb.io`. |
 | `router/` | The router image: Apache as a reverse proxy, forwarding everything on port 8080 to whichever app container is live. |
 | `compose.yaml` | Four services: `router` (port 8080), `app-blue` and `app-green` (the same Apache image with the catalogs bind-mounted read-only; one is live at a time), and `monitoring` (the VM's CPU, memory and disks on port 9110). Driven by `deploy.sh`, not by `podman compose up`. |
-| `apache/httpd.conf` | Two Apache virtual hosts on plain HTTP port 8080, chosen by `Host` header. `data.lsdb.io` (the default): the website, and the public catalogs from `/srv/hats/published` as `/hats/` with directory listings. `lsdb.io`: the landing page. |
+| `apache/httpd.conf` | Two Apache virtual hosts on plain HTTP port 8080, chosen by `Host` header. `data.lsdb.io` (the default): the website, the public catalogs from `/srv/hats/published` as `/hats/` with directory listings, and test catalogs from `/srv/hats/unstable` as `/unstable/`. `lsdb.io`: the landing page. |
 | `monitoring/` | Service VM monitor, copied unchanged from [middle-earth-gadget-monitor](https://github.com/dirac-institute/middle-earth-gadget-monitor). Its image and compose settings (`monitoring/compose.yaml`, pulled into `compose.yaml` with `extends`). See `monitoring/README.md`. |
 | `dev-startup.sh` | Local development helper for macOS: runs `deploy.sh` with docker as your own uid/gid with an empty local catalog directory, since a laptop has neither `VM.set` nor the storage. |
 | `tests/zero-downtime.sh` | Deploys a second time during a slow download and continuous requests, and fails if anything was dropped. Run by CI. |
@@ -273,12 +273,40 @@ that mounts shire, not on the VM.
 - **`.htaccess` files are not read** (`AllowOverride None`). All Apache
   configuration is in `apache/httpd.conf`.
 
-**What this does and does not protect.** The web server only maps URLs into
-`published/`, so a catalog with no link there cannot be requested, whatever
-else is in the directory. But the links are the whole access list, so:
+### Test catalogs: `/unstable/`
 
-- Whoever can write to `published/` decides what the world can download. The
-  script creates it writable by its owner only; keep it that way.
+`hats/catalogs/unstable/` is a second directory of the same kind, served at
+`https://data.lsdb.io/unstable/`. It is for test and work-in-progress
+catalogs that people need to read over HTTP but that are not part of the
+public list. Nothing on the website links to it, names in it may change or
+disappear, and nobody should build on its URLs.
+
+```bash
+cd /astro/store/shire/hats/catalogs/unstable
+ln -s ../my_test_catalog my_test_catalog      # a catalog elsewhere in hats/catalogs
+cp -r ~/small_sky small_sky                   # or a small catalog kept right here
+```
+
+The same rules apply as for `published/`: links must be relative and stay
+inside `hats/catalogs`, and everything must be readable by everyone
+(directories `o+rx`, files `o+r`). It is served at once; nothing is
+restarted. The listing has no descriptions.
+
+Unlike `published/`, the directory is writable by the `lsst` group, so that
+people can add and remove their own test catalogs. **"Unstable" is not
+"private".** Anything linked there is as public as a published catalog to
+anyone who knows or guesses the name, and the listing shows the names. And
+since anyone in the group can add a link, the directory cannot keep
+anything in `hats/catalogs` from being served: data that must not get out
+has to be unreadable to the web server, as described below.
+
+**What this does and does not protect.** The web server only maps URLs into
+`published/` and `unstable/`, so a catalog with no link in either cannot be
+requested, whatever else is in the directory. But the links are the whole access list, so:
+
+- Whoever can write to `published/` decides what is on the public list. It
+  is writable by its owner only; keep it that way. `unstable/` is writable
+  by the whole `lsst` group, on purpose.
 - A symlink *inside* a published catalog is followed too. Publishing a
   directory publishes everything reachable from it.
 - The web server can still read every world-readable file in the mount. For

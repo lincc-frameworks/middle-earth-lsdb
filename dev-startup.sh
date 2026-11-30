@@ -12,7 +12,7 @@ set -euo pipefail
 
 cd "$(dirname "${BASH_SOURCE[0]}")"
 
-mkdir -p dev-hats
+mkdir -p dev-hats/published dev-hats/unstable
 
 export SVC_USER=dev-svc
 export SVC_UID="$(id -u)"
