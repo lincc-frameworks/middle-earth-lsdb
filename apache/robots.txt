@@ -1,0 +1,12 @@
+User-agent: Amazonbot
+User-agent: Meta-ExternalAgent
+User-agent: Meta-ExternalFetcher
+Disallow: /
+
+User-agent: *
+Sitemap: https://data.lsdb.io/sitemap.xml
+Disallow: /hats/
+Disallow: /unstable/
+Disallow: /*.parquet$
+Disallow: /*.fits
+Disallow: /*.csv

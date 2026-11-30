@@ -64,6 +64,7 @@ COPY --from=sites --chown=${SVC_UID}:${SVC_GID} /out/data.lsdb.io/ /srv/data.lsd
 COPY --from=sites --chown=${SVC_UID}:${SVC_GID} /out/lsdb.io/      /srv/lsdb.io/
 
 COPY apache/httpd.conf /usr/local/apache2/conf/extra/httpd-custom.conf
+COPY apache/robots.txt /usr/local/apache2/conf/extra/robots.txt
 RUN sed -i 's/^Listen 80$/#Listen 80/' /usr/local/apache2/conf/httpd.conf && \
     echo 'Include conf/extra/httpd-custom.conf' >> /usr/local/apache2/conf/httpd.conf
 

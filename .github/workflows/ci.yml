@@ -82,6 +82,7 @@ jobs:
           [ "$(code http://localhost:8080/unstable/)" = 200 ] || fail "/unstable/ is not 200"
           [ "$(code http://localhost:8080/unstable/test_catalog/properties)" = 200 ] || fail "a file under /unstable/ is not 200"
           [ "$(code http://localhost:8080/hats/test_catalog/)" = 404 ] || fail "an unstable catalog is reachable under /hats/"
+          get http://localhost:8080/robots.txt | grep -q '^Disallow: /hats/$' || fail "no robots.txt"
           # The site's own .htaccess sends unknown paths to the app, as a 404.
           [ "$(code http://localhost:8080/no-such-page)" = 404 ] || fail "unknown path is not 404"
           get http://localhost:8080/no-such-page | cmp -s - /tmp/data.html || fail "unknown path does not get the app"
