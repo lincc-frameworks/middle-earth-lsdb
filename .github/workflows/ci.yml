@@ -36,6 +36,11 @@ jobs:
           # to list. dev-startup.sh runs the containers as the runner's user.
           mkdir -p dev-hats/published dev-hats/unstable/test_catalog
           echo test > dev-hats/unstable/test_catalog/properties
+          # Listing descriptions come from this file; only AddDescription
+          # lines in it may have any effect.
+          mkdir -p dev-hats/described && ln -s ../described dev-hats/published/described
+          printf '%s\n' 'AddDescription "A described catalog" described described/' \
+            'Redirect 301 /hats https://example.com/' > dev-hats/published/.htaccess
           ./dev-startup.sh
 
       - name: Apache configurations are valid
@@ -72,6 +77,8 @@ jobs:
 
           code() { get -o /dev/null -w '%{http_code}' "$@"; }
           [ "$(code http://localhost:8080/hats/)" = 200 ] || fail "/hats/ is not 200"
+          get http://localhost:8080/hats/ | grep -q 'A described catalog' || fail "no description from published/.htaccess in the /hats/ listing"
+          [ "$(code http://localhost:8080/hats/.htaccess)" = 403 ] || fail "published/.htaccess can be downloaded"
           [ "$(code http://localhost:8080/unstable/)" = 200 ] || fail "/unstable/ is not 200"
           [ "$(code http://localhost:8080/unstable/test_catalog/properties)" = 200 ] || fail "a file under /unstable/ is not 200"
           [ "$(code http://localhost:8080/hats/test_catalog/)" = 404 ] || fail "an unstable catalog is reachable under /hats/"

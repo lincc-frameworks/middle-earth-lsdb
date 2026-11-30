@@ -45,7 +45,7 @@ RUN tar -xzf /tmp/data.tar.gz --strip-components=1 && \
 RUN HUSKY=0 npm ci
 RUN npm run build && \
     # The legacy host read this for its 404 fallback; that now lives in
-    # apache/httpd.conf, where .htaccess files are not read at all.
+    # apache/httpd.conf, and .htaccess files in the site are not read.
     rm -f dist/.htaccess && \
     mv /tmp/data.version dist/VERSION && \
     mv dist /out/data.lsdb.io

@@ -262,8 +262,8 @@ that mounts shire, not on the VM.
 - **Publishing a catalog:** put it in `hats/catalogs` and link it from
   `published/`, for example
   `cd hats/catalogs/published && ln -s ../erosita_dr1_erass1 erosita`.
-  It is served at once; nothing is restarted. To give it a description in the listing, add an
-  `AddDescription` line to `apache/httpd.conf` and rebuild.
+  It is served at once; nothing is restarted. To give it a description in
+  the listing, add a line to `published/.htaccess` (below).
 - **Unpublishing:** remove its link from `published/`.
 - **Links must be relative and stay inside `hats/catalogs`.** The VM mounts
   only that directory, so a link to anywhere else is dangling there (on the
@@ -271,8 +271,22 @@ that mounts shire, not on the VM.
 - **The catalog must be readable by everyone.** The web server runs as the
   VM's service account, which is neither the owner nor in the group of these
   files. A catalog that is not world-readable answers 403.
-- **`.htaccess` files are not read** (`AllowOverride None`). All Apache
-  configuration is in `apache/httpd.conf`.
+- **Descriptions are in `hats/catalogs/published/.htaccess`**, one line per
+  catalog, and show in the listings at once:
+
+  ```
+  AddDescription "Rubin Data Preview 1" dp1 dp1/
+  AddDescription "DELVE DR2 main catalog" delve/delve_dr2 delve/delve_dr2/
+  ```
+
+  `AddDescription` is the only directive read from that file; any other
+  line is ignored, and no other `.htaccess` anywhere in the mount is read.
+  **A malformed `AddDescription` line (a missing closing quote, or no
+  name after the text) makes every URL under `/hats/` answer 500 until it
+  is fixed**, catalog files included. After editing, check:
+  `curl -s -o /dev/null -w '%{http_code}\n' https://data.lsdb.io/hats/`
+  should print 200. The file must be readable by everyone and, like
+  `published/` itself, writable only by its owner.
 
 ### Test catalogs: `/unstable/`
 
