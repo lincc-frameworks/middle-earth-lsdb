@@ -287,8 +287,7 @@ that mounts shire, not on the VM.
   name after the text) makes every URL under `/hats/` answer 500 until it
   is fixed**, catalog files included. After editing, check:
   `curl -s -o /dev/null -w '%{http_code}\n' https://data.lsdb.io/hats/`
-  should print 200. The file must be readable by everyone and, like
-  `published/` itself, writable only by its owner.
+  should print 200.
 
 ### Test catalogs: `/unstable/`
 
