@@ -18,8 +18,10 @@ COPY httpd.conf /usr/local/apache2/conf/extra/router.conf
 RUN sed -i -e 's/^Listen 80$/#Listen 80/' \
            -e 's/^#\(LoadModule proxy_module \)/\1/' \
            -e 's/^#\(LoadModule proxy_http_module \)/\1/' \
+           -e 's/^#\(LoadModule remoteip_module \)/\1/' \
         /usr/local/apache2/conf/httpd.conf && \
     grep -q '^LoadModule proxy_http_module ' /usr/local/apache2/conf/httpd.conf && \
+    grep -q '^LoadModule remoteip_module ' /usr/local/apache2/conf/httpd.conf && \
     echo 'Include conf/extra/router.conf' >> /usr/local/apache2/conf/httpd.conf
 
 EXPOSE 8080
