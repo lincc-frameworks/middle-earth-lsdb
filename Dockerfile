@@ -44,10 +44,8 @@ RUN tar -xzf /tmp/data.tar.gz --strip-components=1 && \
     archive-commit /tmp/data.tar.gz > /tmp/data.version && rm /tmp/data.tar.gz
 # HUSKY=0: the git hooks are for developers; there is no .git here.
 RUN HUSKY=0 npm ci
+# The build includes the site's .htaccess, which apache/httpd.conf reads.
 RUN npm run build && \
-    # The legacy host read this for its 404 fallback; that now lives in
-    # apache/httpd.conf, where .htaccess files are not read at all.
-    rm -f dist/.htaccess && \
     mv /tmp/data.version dist/VERSION && \
     mv dist /out/data.lsdb.io
 

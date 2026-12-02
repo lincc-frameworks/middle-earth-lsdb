@@ -33,6 +33,11 @@ jobs:
           # An empty stand-in for the catalog storage, so /hats/ has something
           # to list. dev-startup.sh runs the containers as the runner's user.
           mkdir -p dev-hats/published
+          # Listing descriptions come from this file; only AddDescription
+          # lines in it may have any effect.
+          mkdir -p dev-hats/described && ln -s ../described dev-hats/published/described
+          printf '%s\n' 'AddDescription "A described catalog" described described/' \
+            'Redirect 301 /hats https://example.com/' > dev-hats/published/.htaccess
           ./dev-startup.sh
 
       - name: Apache configuration is valid
@@ -66,7 +71,12 @@ jobs:
 
           code() { get -o /dev/null -w '%{http_code}' "$@"; }
           [ "$(code http://localhost:8080/hats/)" = 200 ] || fail "/hats/ is not 200"
+          get http://localhost:8080/hats/ | grep -q 'A described catalog' || fail "no description from published/.htaccess in the /hats/ listing"
+          [ "$(code http://localhost:8080/hats/.htaccess)" = 403 ] || fail "published/.htaccess can be downloaded"
+          # The site's own .htaccess sends unknown paths to the app, as a 404.
           [ "$(code http://localhost:8080/no-such-page)" = 404 ] || fail "unknown path is not 404"
+          get http://localhost:8080/no-such-page | cmp -s - data.html || fail "unknown path does not get the app"
+          [ "$(code http://localhost:8080/.htaccess)" = 403 ] || fail "the site's .htaccess can be downloaded"
           [ "$(code -H 'Host: lsdb.io' http://localhost:8080/hats/)" = 404 ] || fail "lsdb.io serves /hats/"
 
           # The service VM monitor. It takes a moment longer than Apache to

@@ -45,7 +45,7 @@ Then register the VM with the gadget monitor; see "Monitoring" below.
 | `init.sh` | Host-level only: reads the service account from `/root/VM.set` and checks it exists on the VM, installs podman + podman-compose, enables `podman-restart.service`, checks the catalog storage is mounted and readable, writes `.env`. Idempotent; safe to re-run. |
 | `Dockerfile` | Two stages. The first downloads the `production` branch of [astronomy-commons/data.lsdb.io](https://github.com/astronomy-commons/data.lsdb.io) and [astronomy-commons/lsdb.io](https://github.com/astronomy-commons/lsdb.io), and builds the former with Node (`npm ci && npm run build`); the latter is plain files. The second is Apache httpd 2.4 with the results in `/srv/data.lsdb.io` and `/srv/lsdb.io`. |
 | `compose.yaml` | Two services: `app` (Apache on port 8080, with the catalogs bind-mounted read-only) and `monitoring` (the VM's CPU, memory and disks on port 9110). |
-| `apache/httpd.conf` | Two Apache virtual hosts on plain HTTP port 8080, chosen by `Host` header. `data.lsdb.io` (the default): the website, and the public catalogs from `/srv/hats/published` as `/hats/` with directory listings. `lsdb.io`: the landing page. |
+| `apache/httpd.conf` | Two Apache virtual hosts on plain HTTP port 8080, chosen by `Host` header. `data.lsdb.io` (the default): the website, and the public catalogs from `/srv/hats/published` as `/hats/` with directory listings (their descriptions come from `published/.htaccess` in the catalog storage, not from this file). The website's own `.htaccess`, from its repository, is read too. `lsdb.io`: the landing page. |
 | `monitoring/` | Service VM monitor, copied unchanged from [middle-earth-gadget-monitor](https://github.com/dirac-institute/middle-earth-gadget-monitor). Its image and compose settings (`monitoring/compose.yaml`, pulled into `compose.yaml` with `extends`). See `monitoring/README.md`. |
 | `dev-startup.sh` | Local development helper for macOS: runs `docker compose` as your own uid/gid with an empty local catalog directory, since a laptop has neither `VM.set` nor the storage. |
 | `SECRETS.md` | Why the service has no secrets, the NFS ownership model, and what to do if it ever gets one. |
@@ -181,12 +181,14 @@ mounts on the VM at `/service/hats-catalogs`. `init.sh` names that mount point
 (`HATS_DIR`, at the top of the script) and `compose.yaml` bind-mounts it
 read-only at `/srv/hats`.
 
-**Only `hats/catalogs/published/` is served.** That directory holds nothing
-but symlinks, one per public catalog, pointing at the catalogs beside it:
+**Only `hats/catalogs/published/` is served.** That directory holds
+symlinks, one per public catalog, pointing at the catalogs beside it, and
+one file of descriptions for the listing:
 
 ```
 hats/catalogs/
 ├── published/                 <- served as https://data.lsdb.io/hats/
+│   ├── .htaccess                              (descriptions for the listing)
 │   ├── delve -> ../delve
 │   ├── erosita -> ../erosita_dr1_erass1       (public name differs)
 │   ├── dp1 -> ../dp1/public_parquet           (part of a catalog)
@@ -204,8 +206,8 @@ that mounts shire, not on the VM.
 - **Publishing a catalog:** put it in `hats/catalogs` and link it from
   `published/`, for example
   `cd hats/catalogs/published && ln -s ../erosita_dr1_erass1 erosita`.
-  It is served at once; nothing is restarted. To give it a description in the listing, add an
-  `AddDescription` line to `apache/httpd.conf` and rebuild.
+  It is served at once; nothing is restarted. To give it a description in
+  the listing, add a line to `published/.htaccess` (below).
 - **Unpublishing:** remove its link from `published/`.
 - **Links must be relative and stay inside `hats/catalogs`.** The VM mounts
   only that directory, so a link to anywhere else is dangling there (on the
@@ -213,8 +215,21 @@ that mounts shire, not on the VM.
 - **The catalog must be readable by everyone.** The web server runs as the
   VM's service account, which is neither the owner nor in the group of these
   files. A catalog that is not world-readable answers 403.
-- **`.htaccess` files are not read** (`AllowOverride None`). All Apache
-  configuration is in `apache/httpd.conf`.
+- **Descriptions are in `hats/catalogs/published/.htaccess`**, one line per
+  catalog, and show in the listings at once:
+
+  ```
+  AddDescription "Rubin Data Preview 1" dp1 dp1/
+  AddDescription "DELVE DR2 main catalog" delve/delve_dr2 delve/delve_dr2/
+  ```
+
+  `AddDescription` is the only directive read from that file; any other
+  line is ignored, and no other `.htaccess` anywhere in the mount is read.
+  **A malformed `AddDescription` line (a missing closing quote, or no
+  name after the text) makes every URL under `/hats/` answer 500 until it
+  is fixed**, catalog files included. After editing, check:
+  `curl -s -o /dev/null -w '%{http_code}\n' https://data.lsdb.io/hats/`
+  should print 200.
 
 **What this does and does not protect.** The web server only maps URLs into
 `published/`, so a catalog with no link there cannot be requested, whatever
