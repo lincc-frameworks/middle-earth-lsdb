@@ -87,7 +87,18 @@ else
 fi
 podman --version
 
-# A compose restart policy only survives reboot if this unit is enabled.
+# A compose restart policy only survives reboot if this unit is enabled. It
+# must also wait for the catalog storage: a container started before the
+# storage is mounted sees an empty directory for as long as it runs, and
+# podman-restart.service only waits for the network.
+mkdir -p /etc/systemd/system/podman-restart.service.d
+cat > /etc/systemd/system/podman-restart.service.d/lsdb-catalogs.conf <<UNIT
+# Written by middle-earth-lsdb init.sh.
+[Unit]
+RequiresMountsFor=$HATS_DIR
+After=remote-fs.target
+UNIT
+systemctl daemon-reload
 systemctl enable --now podman-restart.service >/dev/null 2>&1 \
     && echo "podman-restart.service enabled" \
     || warn "could not enable podman-restart.service (containers won't restart at boot)"

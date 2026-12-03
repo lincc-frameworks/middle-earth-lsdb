@@ -3,7 +3,8 @@
 #
 #   ./deploy.sh                 build and deploy now
 #   ./deploy.sh --if-changed    only if a website's `production` branch has
-#                               moved since the live container was built
+#                               moved since the live container was built, or
+#                               the sites are not running or not answering
 #                               (what the lsdb-deploy timer runs)
 #   ./deploy.sh --router        rebuild and restart the router as well; only
 #                               needed after changing router/, and the one
@@ -49,6 +50,20 @@ die()  { log "FAILED: $*" >&2; exit 1; }
 # lives, and every later deploy finds one "already running".
 engine()  { command "$ENGINE" "$@" 9>&-; }
 compose() { engine compose "$@"; }
+# start <compose arguments>: `compose up`, for commands that start a
+# container. Each running container has a long-lived podman process ("conmon")
+# beside it, started by whoever started the container. Under the lsdb-deploy
+# timer that would be the systemd service running this script, and systemd
+# kills whatever is left in a service when it finishes: the container just
+# deployed would die 90 seconds later. So containers are started in a systemd
+# scope of their own, which outlives this script.
+start() {
+    if [ "$(id -u)" = 0 ] && [ -d /run/systemd/system ] && command -v systemd-run >/dev/null 2>&1; then
+        systemd-run --scope --quiet --collect -- "$ENGINE" compose up "$@" 9>&-
+    else
+        compose up "$@"
+    fi
+}
 port_of() { case "$1" in blue) echo 8081 ;; green) echo 8082 ;; esac; }
 running() { [ "$(engine inspect -f '{{.State.Running}}' "$1" 2>/dev/null)" = true ]; }
 exists()  { engine inspect "$1" >/dev/null 2>&1; }
@@ -79,9 +94,12 @@ point_router() {
         "ProxyPassReverse / http://lsdb-app-$1:8080/" |
         engine exec -i "$ROUTER" sh -c "cat > $STATE.new && mv $STATE.new $STATE" || return 1
     engine exec "$ROUTER" httpd -t >/dev/null 2>&1 || return 1
-    # USR1 is Apache's graceful restart: it rereads its configuration, and
-    # each worker finishes the request it is serving before it goes.
-    engine kill --signal USR1 "$ROUTER" >/dev/null
+    # A graceful restart: Apache rereads its configuration, and each worker
+    # finishes the request it is serving before it goes. Asked for from inside
+    # the container, not with `podman kill --signal USR1`: podman records any
+    # `kill` as "stopped by the user", and a container marked that way is not
+    # started again after a reboot.
+    engine exec "$ROUTER" httpd -k graceful >/dev/null 2>&1
 }
 
 # get <port> <path> [Host]: body of the response, or nothing.
@@ -103,6 +121,19 @@ check() {
         sleep 1
     done
     log "check on port $1: $why"
+    return 1
+}
+
+# healthy: both front pages and /hats/ answer through the router right now.
+healthy() {
+    local i
+    for i in 1 2 3; do
+        if [ -n "$(get 8080 /)" ] && [ -n "$(get 8080 / lsdb.io)" ] &&
+           [ "$(curl -s -o /dev/null -w '%{http_code}' --max-time 10 http://127.0.0.1:8080/hats/)" = 200 ]; then
+            return 0
+        fi
+        sleep 2
+    done
     return 1
 }
 
@@ -155,7 +186,11 @@ if [ -n "$old" ] && ! running "lsdb-app-$old"; then
 elif [ "$if_changed" = 1 ] && [ -n "$old" ] &&
      [ "$(version_in "$old" data.lsdb.io)" = "$data_id" ] &&
      [ "$(version_in "$old" lsdb.io)" = "$main_id" ]; then
-    exit 0      # up to date; say nothing, this runs every minute
+    # Up to date. If it is also answering, say nothing: this runs every
+    # minute. If not (the catalog storage was not mounted when the container
+    # started after a reboot, say), deploy a fresh container.
+    healthy && exit 0
+    log "lsdb-app-$old is up to date but the sites are not answering; deploying again"
 fi
 case "${old:-${stale:-green}}" in blue) new=green ;; *) new=blue ;; esac
 port="$(port_of "$new")"
@@ -170,7 +205,7 @@ if exists "lsdb-app-$new"; then
     running "lsdb-app-$new" && log "lsdb-app-$new is still finishing downloads from the last deploy; stopping it"
     engine rm -f "lsdb-app-$new" >/dev/null
 fi
-compose up -d --no-deps "app-$new" || die "lsdb-app-$new did not start; ${old:-nothing} is still live"
+start -d --no-deps "app-$new" || die "lsdb-app-$new did not start; ${old:-nothing} is still live"
 
 if ! check "$port" "$data_id" "$main_id"; then
     engine logs --tail 30 "lsdb-app-$new" 2>&1 || true
@@ -192,10 +227,10 @@ if ! running "$ROUTER"; then
         engine rm -f lsdb-app >/dev/null
     fi
     exists "$ROUTER" && engine rm -f "$ROUTER" >/dev/null
-    compose up -d --no-deps router || die "the router did not start"
+    start -d --no-deps router || die "the router did not start"
     for i in $(seq 1 30); do running "$ROUTER" && break; sleep 1; done
 fi
-running lsdb-service-vm || compose up -d --no-deps monitoring ||
+running lsdb-service-vm || start -d --no-deps monitoring ||
     log "WARNING: the monitoring container did not start"
 
 # ── Switch ──────────────────────────────────────────────────────────────────
