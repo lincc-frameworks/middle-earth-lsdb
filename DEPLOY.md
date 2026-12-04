@@ -535,8 +535,10 @@ After a reboot the sites come back by themselves, in one of two ways:
   unless-stopped` only survives a reboot if it is enabled, which `init.sh`
   does). The router and the live app container come back as they were, and
   the router still points at the same colour. `init.sh` also makes that
-  service wait for the catalog storage to be mounted: a container started
-  before the mount sees an empty directory for as long as it runs.
+  service wait for both storage mounts (`/service/hats-catalogs` and
+  `/service/shire`): a container started before a mount sees an empty
+  directory for as long as it runs. No container uses `/service/shire`
+  yet.
 - **The `lsdb-deploy` timer** is enabled too. Its first run is two minutes
   after boot, then every minute. Besides looking for new versions, each run
   checks that the router and the live container are running and that both
