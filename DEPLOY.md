@@ -187,14 +187,19 @@ from the same `Dockerfile`. One is live; the other normally does not exist.
 3. starts it, and checks it directly on its own port (8081 for blue, 8082
    for green): both sites answer, at the expected commits, and `/hats/`
    lists the catalogs;
-4. rewrites the router's `backend.conf` to name the new container and sends
-   the router a graceful reload (`SIGUSR1`). Requests already in progress
-   finish against the old container; new ones go to the new one;
+4. rewrites the router's `backend.conf` to name the new container and has
+   the router reload gracefully (`httpd -k graceful`, run inside the
+   container). Requests already in progress finish against the old
+   container; new ones go to the new one;
 5. checks the sites again, this time through the router, and switches back
    if they do not answer;
 6. stops the old container gracefully. Apache finishes the requests it has
    and exits; if a download is still going after an hour
    (`DRAIN_SECONDS`), it is cut off. The container is then removed.
+
+The router's reload is asked for from inside the container on purpose:
+`podman kill --signal USR1` would mark the router as stopped by the user,
+which keeps it from starting again after a reboot.
 
 Which colour is live is recorded in one place, the router's `backend.conf`,
 kept in the `router-state` volume so it survives a restart of the router.
@@ -524,9 +529,25 @@ entry. Otherwise the dashboard shows it as down.
 
 ## Boot persistence
 
-`restart: unless-stopped` only survives reboot if `podman-restart.service` is
-enabled, which `init.sh` does. The router and the live app container come
-back as they were, and the router still points at the same colour. The
-`lsdb-deploy` timer is enabled too, so a reboot also resumes automatic
-deploys. The NFS mount must also come back at boot;
-that is IT's `/etc/fstab` entry, not something this repo manages.
+After a reboot the sites come back by themselves, in one of two ways:
+
+- **`podman-restart.service`** starts the containers again (`restart:
+  unless-stopped` only survives a reboot if it is enabled, which `init.sh`
+  does). The router and the live app container come back as they were, and
+  the router still points at the same colour. `init.sh` also makes that
+  service wait for both storage mounts (`/service/hats-catalogs` and
+  `/service/shire`): a container started before a mount sees an empty
+  directory for as long as it runs. No container uses `/service/shire`
+  yet.
+- **The `lsdb-deploy` timer** is enabled too. Its first run is two minutes
+  after boot, then every minute. Besides looking for new versions, each run
+  checks that the router and the live container are running and that both
+  sites and `/hats/` answer. If not, it deploys afresh, so a container that
+  did not come back, or came back broken, is replaced within a few minutes.
+
+The NFS mount itself must come back at boot; that is IT's `/etc/fstab`
+entry, not something this repo manages. While it is missing the deploy
+checks fail (`/hats/` is not 200) and the timer keeps trying every minute.
+
+To stop the sites on purpose, disable the timer first
+(`systemctl disable --now lsdb-deploy.timer`), or it will start them again.

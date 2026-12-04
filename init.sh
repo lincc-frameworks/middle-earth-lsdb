@@ -24,6 +24,10 @@ VM_SET=/root/VM.set
 # subdirectory is served: one symlink per public catalog, as
 # https://data.lsdb.io/hats/<link name>/.
 HATS_DIR=/service/hats-catalogs
+# The service's read-write space on shire, also IT's NFS mount. Nothing uses
+# it yet; it is here so the containers wait for it at boot (below) from the
+# day something does.
+SERVICE_DIR=/service/shire
 
 WARNINGS=0
 warn() { echo "WARNING: $*" >&2; WARNINGS=$((WARNINGS + 1)); }
@@ -87,7 +91,18 @@ else
 fi
 podman --version
 
-# A compose restart policy only survives reboot if this unit is enabled.
+# A compose restart policy only survives reboot if this unit is enabled. It
+# must also wait for the storage mounts: a container started before the
+# storage is mounted sees an empty directory for as long as it runs, and
+# podman-restart.service only waits for the network.
+mkdir -p /etc/systemd/system/podman-restart.service.d
+cat > /etc/systemd/system/podman-restart.service.d/lsdb-catalogs.conf <<UNIT
+# Written by middle-earth-lsdb init.sh.
+[Unit]
+RequiresMountsFor=$HATS_DIR $SERVICE_DIR
+After=remote-fs.target
+UNIT
+systemctl daemon-reload
 systemctl enable --now podman-restart.service >/dev/null 2>&1 \
     && echo "podman-restart.service enabled" \
     || warn "could not enable podman-restart.service (containers won't restart at boot)"
